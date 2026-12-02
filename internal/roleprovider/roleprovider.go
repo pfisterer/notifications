@@ -28,7 +28,7 @@ func NewHTTP(baseURL, token string, timeout time.Duration) (*HTTP, error) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		return nil
 	}
-	c, err := roleclient.NewClientWithResponses(baseURL, roleclient.WithHTTPClient(httpx.RetryingClient(timeout)), roleclient.WithRequestEditorFn(editor))
+	c, err := roleclient.NewClientWithResponses(baseURL, roleclient.WithHTTPClient(httpx.NewClient(timeout)), roleclient.WithRequestEditorFn(editor))
 	if err != nil {
 		return nil, err
 	}
