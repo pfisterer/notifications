@@ -290,13 +290,16 @@ func (s *Store) LastImmediateOfType(ctx context.Context, recipient, typ string) 
 }
 
 // ReminderCandidates are delivered action notifications (not reminders themselves) of open events with exactly queued reminders so far, created at or before cutoff.
-func (s *Store) ReminderCandidates(ctx context.Context, cutoff time.Time, queued int) ([]Notification, error) {
+func (s *Store) ReminderCandidates(ctx context.Context, cutoff time.Time, queued int, skipTypes []string) ([]Notification, error) {
 	var ns []Notification
-	err := s.db.WithContext(ctx).
+	q := s.db.WithContext(ctx).
 		Joins("JOIN events ON events.id = notifications.event_id").
 		Where("notifications.class = ? AND notifications.reminder = 0 AND notifications.status IN ? AND notifications.reminders_queued = ? AND notifications.created_at <= ? AND events.resolved_at IS NULL",
-			string(model.ClassAction), []string{StatusSent, StatusDigested}, queued, cutoff).
-		Order("notifications.id").Find(&ns).Error
+			string(model.ClassAction), []string{StatusSent, StatusDigested}, queued, cutoff)
+	if len(skipTypes) > 0 {
+		q = q.Where("notifications.type NOT IN ?", skipTypes)
+	}
+	err := q.Order("notifications.id").Find(&ns).Error
 	return ns, err
 }
 

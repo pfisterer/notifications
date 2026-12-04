@@ -276,3 +276,46 @@ func TestUnsubscribeLink(t *testing.T) {
 		t.Errorf("forged: %d", w.Code)
 	}
 }
+
+// A type that cannot be unsubscribed from: GET /v1/types marks it, an unsubscribe token for it changes nothing, and saving it as unsubscribed drops it.
+func TestMandatoryType(t *testing.T) {
+	const typ = "overleaf.project.deletion_pending"
+	v := newEnv(t)
+	w := v.do("GET", "/v1/types", "", "")
+	var types TypesResponse
+	_ = json.Unmarshal(w.Body.Bytes(), &types)
+	found := false
+	for _, ti := range types.Types {
+		if ti.Type == typ {
+			found = ti.Mandatory
+		} else if ti.Mandatory {
+			t.Errorf("%s marked mandatory", ti.Type)
+		}
+	}
+	if !found {
+		t.Fatalf("%s not listed as mandatory: %s", typ, w.Body)
+	}
+	token := v.e.Signer.Sign(unsub.Claim{Recipient: "dana@example.edu", Type: typ})
+	if w := v.do("GET", "/unsubscribe?token="+url.QueryEscape(token), "", ""); w.Code != http.StatusConflict || strings.Contains(w.Body.String(), "<form") {
+		t.Fatalf("page: %d %s", w.Code, w.Body)
+	}
+	req := httptest.NewRequest("POST", "/unsubscribe?token="+url.QueryEscape(token), bytes.NewBufferString("List-Unsubscribe=One-Click"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rw := httptest.NewRecorder()
+	v.r.ServeHTTP(rw, req)
+	if rw.Code != http.StatusConflict {
+		t.Fatalf("post: %d", rw.Code)
+	}
+	if _, _, ok, _ := v.st.Preferences(context.Background(), "dana@example.edu"); ok {
+		t.Fatal("a mandatory type was unsubscribed")
+	}
+	w = v.do("PUT", "/v1/preferences", "", `{"unsubscribed":["`+typ+`","project.ending"]}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", w.Code, w.Body)
+	}
+	var got PreferencesResponse
+	_ = json.Unmarshal(v.do("GET", "/v1/preferences", "", "").Body.Bytes(), &got)
+	if len(got.Unsubscribed) != 1 || got.Unsubscribed[0] != "project.ending" {
+		t.Fatalf("unsubscribed: %v", got.Unsubscribed)
+	}
+}

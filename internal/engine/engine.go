@@ -258,7 +258,7 @@ func (e *Engine) fanOut(ctx context.Context) error {
 func (e *Engine) reminders(ctx context.Context) error {
 	now := e.Now().UTC()
 	for i, after := range e.Policy.ReminderAfter {
-		cands, err := e.Store.ReminderCandidates(ctx, now.Add(-after), i)
+		cands, err := e.Store.ReminderCandidates(ctx, now.Add(-after), i, model.NoReminderTypes())
 		if err != nil {
 			return err
 		}
@@ -397,7 +397,8 @@ func (e *Engine) dispatchGroup(ctx context.Context, now time.Time, prefs model.P
 	if last != nil && now.Before(last.Add(e.Policy.BundleWindow)) {
 		return false, nil
 	}
-	if e.Policy.DailyLimit > 0 && sentToday >= e.Policy.DailyLimit {
+	// A mandatory type always goes out at once: the daily limit would move it into the summary.
+	if e.Policy.DailyLimit > 0 && sentToday >= e.Policy.DailyLimit && !model.IsMandatory(g.typ) {
 		e.Metrics.add(e.Metrics.Deferred, len(immediate), "daily_limit")
 		return false, e.Store.SetStatus(ctx, ids(immediate), store.StatusDigest, "daily_limit")
 	}
@@ -445,10 +446,18 @@ func (e *Engine) sendImmediate(ctx context.Context, now time.Time, prefs model.P
 			maxAttempts = n.Attempts
 		}
 	}
-	unsubURL := e.unsubscribeURL(recipient, typ)
 	k := texts.KindOf(typ)
-	what := map[texts.Lang]string{texts.DE: "Benachrichtigungen dieser Art (" + k.Name(texts.DE) + ")", texts.EN: "notifications of this kind (" + k.Name(texts.EN) + ")"}[l]
-	content := texts.Immediate(l, typ, items, reminders, texts.Footer{SettingsURL: e.Links.SettingsURL, UnsubscribeURL: unsubURL, UnsubscribeWhat: what})
+	footer := texts.Footer{SettingsURL: e.Links.SettingsURL}
+	unsubURL := ""
+	if model.IsMandatory(typ) {
+		// No link and no List-Unsubscribe header: this kind cannot be unsubscribed from, and the footer says so.
+		footer.Mandatory = true
+	} else {
+		unsubURL = e.unsubscribeURL(recipient, typ)
+		footer.UnsubscribeURL = unsubURL
+		footer.UnsubscribeWhat = map[texts.Lang]string{texts.DE: "Benachrichtigungen dieser Art (" + k.Name(texts.DE) + ")", texts.EN: "notifications of this kind (" + k.Name(texts.EN) + ")"}[l]
+	}
+	content := texts.Immediate(l, typ, items, reminders, footer)
 	msg := e.message(recipient, content, unsubURL)
 	channel := e.Deliverer.Channel()
 	if err := e.Deliverer.Deliver(ctx, msg); err != nil {

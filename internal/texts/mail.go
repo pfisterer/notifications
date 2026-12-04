@@ -22,6 +22,8 @@ type Footer struct {
 	UnsubscribeURL string
 	// UnsubscribeWhat names what UnsubscribeURL ends, in the mail's language.
 	UnsubscribeWhat string
+	// Mandatory marks a mail of a type that cannot be unsubscribed from: no unsubscribe link, a line saying why instead.
+	Mandatory bool
 }
 
 // Section is a heading with items (one per event type in a summary).
@@ -91,14 +93,23 @@ func build(l Lang, subject, intro string, sections []Section, f Footer) Content 
 	if f.UnsubscribeURL != "" {
 		tb.WriteString(tr(l, "Abbestellen (", "Unsubscribe (") + f.UnsubscribeWhat + "): " + f.UnsubscribeURL + "\n")
 	}
+	if f.Mandatory {
+		tb.WriteString(mandatoryNote(l) + "\n")
+	}
 
 	var hb bytes.Buffer
 	_ = htmlTmpl.Execute(&hb, map[string]any{
 		"Lang": string(l), "Subject": subject, "Intro": intro, "Sections": sections, "Footer": f,
 		"Lead": footerLead(l), "SettingsLabel": tr(l, "Einstellungen für Benachrichtigungen", "Notification settings"),
-		"UnsubLabel": tr(l, "Abbestellen: ", "Unsubscribe: ") + f.UnsubscribeWhat,
+		"UnsubLabel":    tr(l, "Abbestellen: ", "Unsubscribe: ") + f.UnsubscribeWhat,
+		"MandatoryNote": mandatoryNote(l),
 	})
 	return Content{Subject: subject, Text: tb.String(), HTML: hb.String()}
+}
+
+// mandatoryNote says why a mail has no unsubscribe link.
+func mandatoryNote(l Lang) string {
+	return tr(l, "Benachrichtigungen dieser Art lassen sich nicht abbestellen, weil sie vor dem Löschen von Daten warnen.", "Notifications of this kind cannot be unsubscribed from, because they warn before data is deleted.")
 }
 
 func footerLead(l Lang) string {
@@ -140,6 +151,7 @@ var htmlTmpl = template.Must(template.New("mail").Funcs(template.FuncMap{"paragr
 {{.Lead}}<br>
 {{if .Footer.SettingsURL}}<a href="{{.Footer.SettingsURL}}" style="color:#788187;">{{.SettingsLabel}}</a>{{end}}
 {{if .Footer.UnsubscribeURL}} · <a href="{{.Footer.UnsubscribeURL}}" style="color:#788187;">{{.UnsubLabel}}</a>{{end}}
+{{if .Footer.Mandatory}}<br>{{.MandatoryNote}}{{end}}
 </td></tr>
 </table>
 </td></tr></table>

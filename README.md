@@ -44,6 +44,7 @@ Types with their own text (German and English, HTML and plain text):
 | `project.ending` | action | `end` (date; else `due`) |
 | `allocation.expired` | action | `budget`, `summary`, `shrink_at` (date the project is reduced; else `due`) |
 | `allocation.shortened` | disruption | `budget`, `changed_by`, `summary`, `reason` |
+| `overleaf.project.deletion_pending` | action, **mandatory** | `delete_at` (date the project is deleted; else `due`), `inactive_months` (default 3); the object's `url` is the project in Overleaf. The text recommends connecting the project to Git on gitlab.dhbw.cloud or downloading it. |
 
 Every type also takes `data.text` as an extra paragraph. Text fields may be a string or `{"de": …, "en": …}`; dates are `YYYY-MM-DD` or RFC 3339. The class comes from the sender, not from the type.
 
@@ -52,12 +53,13 @@ Every type also takes `data.text` as an extra paragraph. Text fields may be a st
 - **Classes.** `action` and `disruption` go out at once, `info` only in the summary (weekly by default, Mondays at 8; daily if the person chooses). Exception: a few types have a mode of their own (`GET /v1/types`: `modes`, `default_mode`); `approval.decided` is info by class but goes out at once by default, since it is the answer the person waits for. The person can collect it in the summary instead (preferences `types`), and it is off when info is off and nothing was chosen for it. A summary that holds an action or disruption (see the daily limit) goes out at the next daily slot even for weekly readers.
 - **Bundling.** An immediate notification waits `BUNDLE_COLLECT_SECONDS` (120) for more of its type for the same person; after a mail of a type, further ones of that type wait until `BUNDLE_WINDOW_MINUTES` (15) have passed and go out together ("3 requests await a decision").
 - **Duplicates.** Same token and key while the event is open: nothing new.
-- **Reminders.** An `action` that has been delivered and is still open is reminded of after 2 and 7 days (`REMINDER_DAYS`), never more than twice, until an event with `resolve: true` and the same key arrives.
+- **Reminders.** An `action` that has been delivered and is still open (and whose type does not have `NoReminders`) is reminded of after 2 and 7 days (`REMINDER_DAYS`), never more than twice, until an event with `resolve: true` and the same key arrives.
 - **Daily limit.** At most `DAILY_LIMIT` (5) immediate mails per person and calendar day; the rest goes into the summary.
 - **Own actions.** The `actor` never gets a notification about the event.
+- **Mandatory types.** A few types cannot be unsubscribed from, because people must not miss them (a warning before their data is deleted). The service's type registry decides (`model.typeRules`), never the sender, so no sender can make its mail impossible to unsubscribe from. For such a type: no `List-Unsubscribe` header and no unsubscribe link (the footer says why instead), the person's settings can neither switch it off nor move it to the summary (an entry in `unsubscribed` is dropped on save and ignored if it was saved before; `types` refuses it), it always goes out at once, past the daily limit; bundling within the type still applies. `GET /v1/types` marks it `mandatory: true`, and an unsubscribe token for it (no mail carries one) answers 409 and changes nothing. A type may also have no reminders (`NoReminders`): the sender sends exactly one mail per key. Today: `overleaf.project.deletion_pending` (mandatory, no reminders), sent by overleaf-sync.
 - **Settings per person**: language, mode per class (action: immediate or summary; disruption: immediate, summary or off; info: summary or off), summary daily or weekly, the own mode of the types that have one (`types`, e.g. `approval.decided`: immediate or summary), and types unsubscribed from. Without settings: action and disruption at once, `approval.decided` at once, other info weekly.
 
-Every mail links to the settings page (`SETTINGS_URL`) and carries `List-Unsubscribe` with `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058) for its type; a summary's link switches the info class off. The link is a signed token (`UNSUBSCRIBE_SECRET`), works without signing in, and shows a confirmation page on GET; only a POST changes anything, so mail scanners following links unsubscribe nobody.
+Every mail links to the settings page (`SETTINGS_URL`) and, except for mandatory types, carries `List-Unsubscribe` with `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058) for its type; a summary's link switches the info class off. The link is a signed token (`UNSUBSCRIBE_SECRET`), works without signing in, and shows a confirmation page on GET; only a POST changes anything, so mail scanners following links unsubscribe nobody.
 
 ## API for the portal
 
@@ -67,7 +69,7 @@ The person routes take the portal's ID token (forwarded by its proxy, checked wi
 | --- | --- |
 | `GET /v1/preferences` | Own settings, or the defaults (`is_default: true`) |
 | `PUT /v1/preferences` | Save own settings; missing fields take the defaults |
-| `GET /v1/types` | Types with their own text (names in the language of `Accept-Language`) and the modes each class may take |
+| `GET /v1/types` | Types with their own text (names in the language of `Accept-Language`), their own modes (`modes`, `default_mode`), `mandatory: true` for types that cannot be unsubscribed from, and the modes each class may take |
 | `GET /v1/notifications?limit=50` | Own recent notifications, newest first, rendered in the request's language (for a bell later) |
 | `GET/POST /unsubscribe?token=…` | Unsubscribe link, no sign-in |
 | `POST /v1/admin/pass` | Admin token (`NOTIFY_ADMIN_TOKENS`): run a delivery pass now |

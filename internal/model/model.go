@@ -191,6 +191,49 @@ var (
 	typeDefaults = map[string]Mode{"approval.decided": ModeImmediate}
 )
 
+// TypeRule is what the registry says about an event type beyond its class.
+type TypeRule struct {
+	// Mandatory types cannot be unsubscribed from: no List-Unsubscribe header and no unsubscribe link, preferences can neither switch them off nor move them to the summary, and they always go out at once, past the daily limit. For what people must not miss, such as the deletion of their data.
+	Mandatory bool
+	// NoReminders: an open action of this type is not reminded of; the sender sends exactly one mail per key.
+	NoReminders bool
+}
+
+// typeRules are the types with a rule of their own; the registry, not the sender, decides, so no sender can make its mail impossible to unsubscribe from. overleaf.project.deletion_pending is the one warning before an inactive Overleaf project is deleted (decided 04.12.2026).
+var typeRules = map[string]TypeRule{
+	"overleaf.project.deletion_pending": {Mandatory: true, NoReminders: true},
+}
+
+// RuleOf is the rule of event type t (the zero rule for most types).
+func RuleOf(t string) TypeRule { return typeRules[t] }
+
+// IsMandatory says whether event type t cannot be unsubscribed from (TypeRule.Mandatory).
+func IsMandatory(t string) bool { return typeRules[t].Mandatory }
+
+// NoReminderTypes lists the types whose open actions are not reminded of, sorted.
+func NoReminderTypes() []string {
+	var out []string
+	for t, r := range typeRules {
+		if r.NoReminders {
+			out = append(out, t)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// MandatoryTypes lists the types that cannot be unsubscribed from, sorted.
+func MandatoryTypes() []string {
+	var out []string
+	for t, r := range typeRules {
+		if r.Mandatory {
+			out = append(out, t)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // TypeModes are the modes event type t may be set to on its own; nil when t follows its class.
 func TypeModes(t string) []Mode { return typeModes[t] }
 
@@ -253,6 +296,10 @@ func (p *Preferences) Validate() error {
 		if !typePattern.MatchString(t) {
 			return fmt.Errorf("unsubscribed: %q is not an event type", t)
 		}
+		// A mandatory type cannot be unsubscribed from; dropped rather than refused, so a settings page that sends it along still saves the rest.
+		if IsMandatory(t) {
+			continue
+		}
 		if !seen[t] {
 			seen[t] = true
 			out = append(out, t)
@@ -282,8 +329,11 @@ func (p Preferences) ModeOf(c Class) Mode {
 	return DefaultPreferences().Classes[c]
 }
 
-// ModeFor is the mode for a notification of event type t in class c: the person's own choice for t; else off when the class is off; else the type's default; else the class's mode.
+// ModeFor is the mode for a notification of event type t in class c: immediate for a mandatory type whatever the settings say; else the person's own choice for t; else off when the class is off; else the type's default; else the class's mode.
 func (p Preferences) ModeFor(t string, c Class) Mode {
+	if IsMandatory(t) {
+		return ModeImmediate
+	}
 	if m, ok := p.Types[t]; ok {
 		return m
 	}
@@ -297,5 +347,7 @@ func (p Preferences) ModeFor(t string, c Class) Mode {
 	return cm
 }
 
-// IsUnsubscribed says whether the person gets no mail about events of type t.
-func (p Preferences) IsUnsubscribed(t string) bool { return slices.Contains(p.Unsubscribed, t) }
+// IsUnsubscribed says whether the person gets no mail about events of type t; never for a mandatory type, even when an older setting lists it.
+func (p Preferences) IsUnsubscribed(t string) bool {
+	return !IsMandatory(t) && slices.Contains(p.Unsubscribed, t)
+}

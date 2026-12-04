@@ -298,6 +298,34 @@ var kinds = map[string]Kind{
 		},
 		Link: names("Projekt ansehen", "View project"),
 	},
+	"overleaf.project.deletion_pending": {
+		Type: "overleaf.project.deletion_pending", Class: model.ClassAction,
+		Name: names("Overleaf-Projekt wird wegen Inaktivität gelöscht", "Overleaf project to be deleted for inactivity"),
+		Title: func(v View, l Lang) string {
+			if d := v.date("delete_at", l); d != "" {
+				return tr(l, fmt.Sprintf("Overleaf-Projekt wird am %s gelöscht: %s", d, v.name(l)), fmt.Sprintf("Overleaf project will be deleted on %s: %s", d, v.name(l)))
+			}
+			return tr(l, "Overleaf-Projekt wird bald gelöscht: ", "Overleaf project will be deleted soon: ") + v.name(l)
+		},
+		Body: func(v View, l Lang) string {
+			months := v.S("inactive_months")
+			if months == "" {
+				months = "3"
+			}
+			d := v.date("delete_at", l)
+			when := tr(l, "in Kürze", "soon")
+			if d != "" {
+				when = tr(l, "am "+d, "on "+d)
+			}
+			return tr(l,
+				fmt.Sprintf("Das Overleaf-Projekt „%s“ wurde seit %s Monaten von niemandem geöffnet oder bearbeitet. Es wird %s gelöscht, wenn es bis dahin niemand öffnet oder bearbeitet; einmal Öffnen genügt, um es zu behalten.\n\nUm das Projekt dauerhaft zu sichern, empfiehlt es sich, es mit einem Git-Repository auf gitlab.dhbw.cloud zu verbinden (im Projekt über das Menü „GitLab“) oder es herunterzuladen (Menü → Herunterladen → Quelltext).", v.name(l), months, when),
+				fmt.Sprintf("Nobody has opened or edited the Overleaf project “%s” for %s months. It will be deleted %s unless somebody opens or edits it by then; opening it once is enough to keep it.\n\nTo keep the project for good, connect it to a Git repository on gitlab.dhbw.cloud (in the project, menu “GitLab”) or download it (menu → Download → Source).", v.name(l), months, when))
+		},
+		Bundle: func(n int, l Lang) string {
+			return tr(l, fmt.Sprintf("%d Overleaf-Projekte werden wegen Inaktivität gelöscht", n), fmt.Sprintf("%d Overleaf projects will be deleted for inactivity", n))
+		},
+		Link: names("Projekt öffnen", "Open project"),
+	},
 }
 
 // generic is the text of a type without its own: data.title and data.text when the sender gives them (a string or {"de","en"}).

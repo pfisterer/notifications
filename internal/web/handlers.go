@@ -137,6 +137,8 @@ type TypeInfo struct {
 	Modes []string `json:"modes,omitempty"`
 	// DefaultMode is the type's own mode without a choice; absent when it follows its class.
 	DefaultMode string `json:"default_mode,omitempty"`
+	// Mandatory types cannot be unsubscribed from, switched off or collected in the summary: they always come at once (e.g. a warning before data is deleted). Settings pages show them without a choice.
+	Mandatory bool `json:"mandatory,omitempty"`
 }
 
 // TypesResponse lists the event types and the modes each class may be set to.
@@ -166,6 +168,7 @@ func (h *handlers) getTypes(c *gin.Context) {
 		if d, ok := model.TypeDefault(k.Type); ok {
 			ti.DefaultMode = string(d)
 		}
+		ti.Mandatory = model.IsMandatory(k.Type)
 		out.Types = append(out.Types, ti)
 	}
 	for _, cl := range model.Classes {
@@ -333,6 +336,14 @@ func describe(claim unsub.Claim, l texts.Lang) string {
 	return tr(l, "Benachrichtigungen der Art „", "notifications of the kind “") + texts.KindOf(claim.Type).Name(l) + tr(l, "“", "”")
 }
 
+// renderMandatory answers a link for a type that cannot be unsubscribed from. No mail carries one; a token made otherwise changes nothing.
+func (h *handlers) renderMandatory(c *gin.Context, claim unsub.Claim, l texts.Lang) {
+	h.renderUnsub(c, http.StatusConflict, map[string]any{
+		"Title": tr(l, "Nicht abbestellbar", "Cannot be unsubscribed"),
+		"Text":  tr(l, "", "N") + strings.TrimPrefix(describe(claim, l), tr(l, "", "n")) + tr(l, " lassen sich nicht abbestellen, weil sie vor dem Löschen von Daten warnen.", " cannot be unsubscribed from, because they warn before data is deleted."),
+	})
+}
+
 // unsubscribePage shows what the link would end and a button for it. A GET never changes anything: mail scanners follow links.
 func (h *handlers) unsubscribePage(c *gin.Context) {
 	l := langOf(c)
@@ -340,6 +351,10 @@ func (h *handlers) unsubscribePage(c *gin.Context) {
 	claim, err := h.cfg.Engine.Signer.Verify(token)
 	if err != nil {
 		h.renderUnsub(c, http.StatusBadRequest, map[string]any{"Title": tr(l, "Link ungültig", "Invalid link"), "Text": tr(l, "Dieser Abmelde-Link ist ungültig oder unvollständig.", "This unsubscribe link is invalid or incomplete.")})
+		return
+	}
+	if model.IsMandatory(claim.Type) {
+		h.renderMandatory(c, claim, l)
 		return
 	}
 	h.renderUnsub(c, http.StatusOK, map[string]any{
@@ -360,6 +375,10 @@ func (h *handlers) unsubscribe(c *gin.Context) {
 	claim, err := h.cfg.Engine.Signer.Verify(token)
 	if err != nil {
 		h.renderUnsub(c, http.StatusBadRequest, map[string]any{"Title": tr(l, "Link ungültig", "Invalid link"), "Text": tr(l, "Dieser Abmelde-Link ist ungültig oder unvollständig.", "This unsubscribe link is invalid or incomplete.")})
+		return
+	}
+	if model.IsMandatory(claim.Type) {
+		h.renderMandatory(c, claim, l)
 		return
 	}
 	ctx := c.Request.Context()

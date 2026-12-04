@@ -533,3 +533,82 @@ func TestObjectsWithoutURLGetThePortalLink(t *testing.T) {
 		t.Errorf("without a portal no link: %s", got)
 	}
 }
+
+const deletionPending = "overleaf.project.deletion_pending"
+
+// A mandatory type reaches the person whatever the settings say: unsubscribed, action collected in the summary, info and disruption off; at once, past the daily limit, without an unsubscribe link or List-Unsubscribe header, and exactly once (no reminders).
+func TestMandatoryTypeCannotBeUnsubscribed(t *testing.T) {
+	h := newHarness(t, at(25, 9, 0))
+	p := model.DefaultPreferences()
+	p.Unsubscribed = []string{deletionPending, "custom.t0"}
+	p.Classes[model.ClassAction] = model.ModeDigest
+	p.Classes[model.ClassDisruption] = model.ModeOff
+	p.Classes[model.ClassInfo] = model.ModeOff
+	if err := h.e.Store.SavePreferences(h.ctx, alice, p, h.now); err != nil {
+		t.Fatal(err)
+	}
+	// Bob has used up his daily limit already.
+	for i := range h.e.Policy.DailyLimit {
+		h.post("os", action(fmt.Sprintf("custom.b%d", i), fmt.Sprintf("b%d", i), bob))
+	}
+	h.advance(h.e.Policy.BundleCollect)
+	h.pass()
+	h.wantMails(bob, h.e.Policy.DailyLimit)
+
+	ev := action(deletionPending, "overleaf-deletion:p1", alice, bob)
+	ev.Object = model.Object{Kind: "overleaf-project", ID: "p1", Name: "Thesis", URL: "https://sharelatex.example.edu/project/p1"}
+	ev.Data = map[string]any{"delete_at": "2027-03-04", "inactive_months": 3}
+	h.post("overleaf-sync", ev)
+	h.advance(h.e.Policy.BundleCollect)
+	h.pass()
+	for _, to := range []string{alice, bob} {
+		ms := h.mails(to)
+		m := ms[len(ms)-1]
+		if !strings.Contains(m.Subject, "Overleaf-Projekt wird am 4. März 2027 gelöscht: Thesis") {
+			t.Fatalf("%s: subject %q", to, m.Subject)
+		}
+		if _, ok := m.Headers["List-Unsubscribe"]; ok {
+			t.Errorf("%s: List-Unsubscribe header on a mandatory type", to)
+		}
+		if _, ok := m.Headers["List-Unsubscribe-Post"]; ok {
+			t.Errorf("%s: List-Unsubscribe-Post header on a mandatory type", to)
+		}
+		for _, body := range []string{m.Text, m.HTML} {
+			if strings.Contains(body, "unsubscribe?token=") || strings.Contains(body, "Abbestellen") {
+				t.Errorf("%s: unsubscribe link in a mandatory mail", to)
+			}
+			if !strings.Contains(body, "lassen sich nicht abbestellen") || !strings.Contains(body, "gitlab.dhbw.cloud") || !strings.Contains(body, "https://sharelatex.example.edu/project/p1") {
+				t.Errorf("%s: body misses the note, the Git hint or the link", to)
+			}
+		}
+	}
+	h.wantMails(alice, 1)
+	h.wantMails(bob, h.e.Policy.DailyLimit+1)
+	if waiting, _ := h.e.Store.DigestWaiting(h.ctx, ""); len(waiting) != 0 {
+		t.Errorf("nothing may wait for a summary: %+v", waiting)
+	}
+
+	// Exactly one mail: no reminder after 2 or 7 days although the event stays open.
+	for _, d := range []time.Time{at(27, 9, 10), time.Date(2026, 12, 2, 9, 10, 0, 0, berlin), time.Date(2026, 12, 21, 9, 10, 0, 0, berlin)} {
+		h.setTime(d)
+		h.pass()
+		h.advance(h.e.Policy.BundleCollect)
+		h.pass()
+	}
+	h.wantMails(alice, 1)
+}
+
+// Other types keep their unsubscribe link and header.
+func TestOrdinaryTypeKeepsUnsubscribe(t *testing.T) {
+	h := newHarness(t, at(25, 9, 0))
+	h.post("os", action("project.ending", "e1", alice))
+	h.advance(h.e.Policy.BundleCollect)
+	h.pass()
+	m := h.wantMails(alice, 1)[0]
+	if !strings.HasPrefix(m.Headers["List-Unsubscribe"], "<https://notify.example.edu/unsubscribe?token=") || m.Headers["List-Unsubscribe-Post"] != "List-Unsubscribe=One-Click" {
+		t.Errorf("headers %v", m.Headers)
+	}
+	if strings.Contains(m.Text, "lassen sich nicht abbestellen") {
+		t.Error("mandatory note on an ordinary type")
+	}
+}
