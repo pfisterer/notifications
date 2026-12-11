@@ -2,7 +2,7 @@ apiVersion: v2
 name: notifications
 description: Notification service of the DHBW cloud self-service platform (events in, mails out)
 type: application
-version: 0.1.6
-appVersion: "0.1.6"
+version: 0.1.7
+appVersion: "0.1.7"
 maintainers:
   - name: Dennis Pfisterer
