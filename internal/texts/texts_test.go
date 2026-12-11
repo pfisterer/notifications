@@ -54,3 +54,29 @@ func TestMailEscapesAndCarriesLinks(t *testing.T) {
 		t.Error("footer links missing")
 	}
 }
+
+// The Overleaf deletion warning (numbers as they come from JSON): months by default ("einem Monat" for one), days and a note about the owner with the shorter periods for owners without access.
+func TestOverleafDeletionPeriods(t *testing.T) {
+	v := func(data map[string]any) View {
+		return View{Type: "overleaf.project.deletion_pending", Object: model.Object{Name: "Thesis", URL: "https://sharelatex.example.edu/project/p1"}, Data: data}
+	}
+	cases := []struct {
+		data     map[string]any
+		de, en   string
+		noAccess bool
+	}{
+		{map[string]any{"inactive_months": 3.0}, "seit 3 Monaten", "for 3 months", false},
+		{map[string]any{"inactive_months": 1.0}, "seit einem Monat", "for a month", false},
+		{map[string]any{}, "seit 3 Monaten", "for 3 months", false},
+		{map[string]any{"inactive_months": 1.0, "inactive_days": 30.0, "owner_no_access": true}, "seit 30 Tagen", "for 30 days", true},
+	}
+	for _, c := range cases {
+		de, en := Render(v(c.data), DE).Body, Render(v(c.data), EN).Body
+		if !strings.Contains(de, c.de) || !strings.Contains(en, c.en) {
+			t.Errorf("%v: %q / %q", c.data, de, en)
+		}
+		if strings.Contains(de, "keinen Zugang mehr") != c.noAccess || strings.Contains(en, "no longer has access") != c.noAccess {
+			t.Errorf("%v: owner note wrong: %q", c.data, de)
+		}
+	}
+}

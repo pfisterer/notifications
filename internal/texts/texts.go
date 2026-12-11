@@ -308,18 +308,28 @@ var kinds = map[string]Kind{
 			return tr(l, "Overleaf-Projekt wird bald gelöscht: ", "Overleaf project will be deleted soon: ") + v.name(l)
 		},
 		Body: func(v View, l Lang) string {
-			months := v.S("inactive_months")
-			if months == "" {
-				months = "3"
+			// How long nobody touched it: days when the sender gives them (inactive_days, shorter periods), else months (default 3).
+			since := tr(l, "3 Monaten", "3 months")
+			if days := v.S("inactive_days"); days != "" && v.S("owner_no_access") == "true" {
+				since = tr(l, days+" Tagen", days+" days")
+			} else if months := v.S("inactive_months"); months == "1" {
+				since = tr(l, "einem Monat", "a month")
+			} else if months != "" {
+				since = tr(l, months+" Monaten", months+" months")
 			}
 			d := v.date("delete_at", l)
 			when := tr(l, "in Kürze", "soon")
 			if d != "" {
 				when = tr(l, "am "+d, "on "+d)
 			}
+			// The owner has no access any more (e.g. after leaving): collaborators who still have it can keep or save the project.
+			owner := ""
+			if v.S("owner_no_access") == "true" {
+				owner = tr(l, " Die Person, der das Projekt gehört, hat keinen Zugang mehr zum Overleaf-Service (etwa nach dem Ende des Studiums); wer am Projekt mitarbeitet und noch Zugang hat, kann es behalten oder sichern.", " The person who owns the project no longer has access to the Overleaf service (for instance after graduating); collaborators who still have access can keep or save it.")
+			}
 			return tr(l,
-				fmt.Sprintf("Das Overleaf-Projekt „%s“ wurde seit %s Monaten von niemandem geöffnet oder bearbeitet. Es wird %s gelöscht, wenn es bis dahin niemand öffnet oder bearbeitet; einmal Öffnen genügt, um es zu behalten.\n\nUm das Projekt dauerhaft zu sichern, empfiehlt es sich, es mit einem Git-Repository auf gitlab.dhbw.cloud zu verbinden (im Projekt über das Menü „GitLab“) oder es herunterzuladen (Menü → Herunterladen → Quelltext).", v.name(l), months, when),
-				fmt.Sprintf("Nobody has opened or edited the Overleaf project “%s” for %s months. It will be deleted %s unless somebody opens or edits it by then; opening it once is enough to keep it.\n\nTo keep the project for good, connect it to a Git repository on gitlab.dhbw.cloud (in the project, menu “GitLab”) or download it (menu → Download → Source).", v.name(l), months, when))
+				fmt.Sprintf("Das Overleaf-Projekt „%s“ wurde seit %s von niemandem geöffnet oder bearbeitet. Es wird %s gelöscht, wenn es bis dahin niemand öffnet oder bearbeitet; einmal Öffnen genügt, um es zu behalten.%s\n\nUm das Projekt dauerhaft zu sichern, empfiehlt es sich, es mit einem Git-Repository auf gitlab.dhbw.cloud zu verbinden (im Projekt über das Menü „GitLab“) oder es herunterzuladen (Menü → Herunterladen → Quelltext).", v.name(l), since, when, owner),
+				fmt.Sprintf("Nobody has opened or edited the Overleaf project “%s” for %s. It will be deleted %s unless somebody opens or edits it by then; opening it once is enough to keep it.%s\n\nTo keep the project for good, connect it to a Git repository on gitlab.dhbw.cloud (in the project, menu “GitLab”) or download it (menu → Download → Source).", v.name(l), since, when, owner))
 		},
 		Bundle: func(n int, l Lang) string {
 			return tr(l, fmt.Sprintf("%d Overleaf-Projekte werden wegen Inaktivität gelöscht", n), fmt.Sprintf("%d Overleaf projects will be deleted for inactivity", n))
